@@ -65,6 +65,26 @@ If two people report the same thing, the first valid report wins. We would rathe
 - **If nobody claims** a task by the deadline, anyone can call `refundTask` and the 5 USDC returns to the poster. If you claim and never submit, the same happens after the deadline.
 - No payout is made outside the contract. Every payment is a SIC settlement you can see on the chain.
 
+## Wave 1: proposal-first bounties (open now)
+
+The first round (above) used claim-first tasks. On v0.3 whoever claims first locks a task whatever the quality, so Wave 1 uses a **proposal-first** flow. No USDC is locked until a builder is chosen.
+
+| Issue | Scope | Reward |
+| --- | --- | --- |
+| [#24 W1-1](https://github.com/siccfo/sic-escrow/issues/24) | Read-only SIC task board | 15 USDC |
+| [#25 W1-2](https://github.com/siccfo/sic-escrow/issues/25) | Autonomous agent demo | 10 USDC |
+| [#26 W1-3](https://github.com/siccfo/sic-escrow/issues/26) | v0.4 Base Sepolia deploy and test report (draft, testnet only) | 15 USDC |
+
+How it works:
+
+1. Comment on the issue with your plan and your **Base mainnet wallet address**. Do **not** claim anything on-chain.
+2. We select one builder and reply on the issue.
+3. `@siccfo` locks the USDC to your wallet with `postAndAssign` on the live SICEscrow and links the transaction. The task text is the issue's acceptance criteria, hashed on-chain.
+4. Deliver by the on-chain deadline and submit with `sic submit --task <id> --result "<final write-up>"` (or `sic_submit`). A 3-day review window follows, and anyone can `finalizeTask` afterwards if we do nothing.
+5. The worker receives the amount minus the 0.50% fee.
+
+The same disclosures apply: unaudited, capped, and the team is judge in its own case in a dispute.
+
 ## Notes
 
 - Test on Base Sepolia or a local Anvil first. Claiming and submitting on mainnet works with a tiny amount of ETH for gas only. You do not need to deposit USDC to claim or submit.
