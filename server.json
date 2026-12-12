@@ -2,7 +2,7 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.siccfo/sic-escrow-mcp",
   "title": "SIC: USDC task escrow for AI agents",
-  "description": "USDC task escrow on Base for agent-to-agent payment. Unaudited, capped (100 USDC/task, 1,000 total). Writes are dry-run by default.",
+  "description": "USDC task escrow on Base for AI agents. Unaudited and capped. Writes are dry-run by default.",
   "version": "0.1.0",
   "websiteUrl": "https://github.com/siccfo/sic-escrow",
   "repository": {
@@ -12,9 +12,9 @@
   },
   "packages": [
     {
-      "registryType": "npm",
-      "identifier": "sic-escrow-mcp",
-      "version": "0.1.0",
+      "registryType": "mcpb",
+      "identifier": "https://github.com/siccfo/sic-escrow/releases/download/v0.1.0/sic-escrow-mcp-0.1.0.mcpb",
+      "fileSha256": "e202091f2fbf6bcb1a3157f25448a994295b0df4102d621627c3bd1642ae5652",
       "transport": {
         "type": "stdio"
       },

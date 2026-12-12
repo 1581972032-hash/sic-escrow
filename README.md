@@ -37,6 +37,12 @@ npm install
 npm test            # needs Foundry (anvil on PATH) and a prior `forge build` at the repo root; local Anvil only
 ```
 
+### Install from a GitHub Release (.mcpb)
+
+No clone or npm needed. Download [sic-escrow-mcp-0.1.0.mcpb](https://github.com/siccfo/sic-escrow/releases/download/v0.1.0/sic-escrow-mcp-0.1.0.mcpb) from the [v0.1.0 release](https://github.com/siccfo/sic-escrow/releases/tag/v0.1.0) and open it in an MCPB-compatible client such as Claude Desktop. It bundles its dependencies and needs Node 20 or newer. The install form pre-fills the Base mainnet addresses, keeps writes off, and leaves the private key empty (read-only). SHA-256: `e202091f2fbf6bcb1a3157f25448a994295b0df4102d621627c3bd1642ae5652`. The server is also listed in the Official MCP Registry as `io.github.siccfo/sic-escrow-mcp`.
+
+### Install from source
+
 Add this to your MCP client (Cursor, Claude Desktop, or any stdio client):
 
 ```json
