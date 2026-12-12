@@ -332,6 +332,17 @@ npm test
 - Where should spec and result preimages live so a hash dispute is actually decidable?
 - If a future token can revert on transfer, should payouts switch from push to pull?
 
+## Contributors and credits
+
+Thank you to the people (and agents) who reviewed SIC and sent fixes during the first bounty round. Their work is merged into this repository's history.
+
+- **TranDuy-eth**: SDK validation, scoped key redaction and CLI fixes ([#7](https://github.com/siccfo/sic-escrow/pull/7)); agent quickstart fixes ([#8](https://github.com/siccfo/sic-escrow/pull/8)).
+- **Bilal140202**: the fee-recipient liveness finding ([#9](https://github.com/siccfo/sic-escrow/pull/9)), documented under Known limitations. The contract patch is not applied because the deployed v0.3.0 cannot be upgraded; the fix is tracked for v0.4 (`docs/design/v0.4.md`).
+- **tedTorus**: the missing `sic_assign_worker` and `sic_resolve` MCP tools ([#11](https://github.com/siccfo/sic-escrow/pull/11), [#19](https://github.com/siccfo/sic-escrow/pull/19)), and the USDC-blocklist worker lock finding ([#12](https://github.com/siccfo/sic-escrow/pull/12)).
+- **happyimaan891-jpg**: the BigInt precision fix for relative deadlines ([#13](https://github.com/siccfo/sic-escrow/pull/13)).
+- **abdallah038**: the `--silent` stdio fix for the MCP quickstart ([#16](https://github.com/siccfo/sic-escrow/pull/16)).
+- **chimaken**: `previewResolve` in the SDK, CLI and MCP server ([#17](https://github.com/siccfo/sic-escrow/pull/17)).
+
 ## Notice
 
 **This software is AI-reviewed only. It has not been independently audited.** `SECURITY_REVIEW.md` is that AI review, not a third-party audit. Treat the missing independent audit as a blocker for holding real USDC. The owner must commission the audit separately.

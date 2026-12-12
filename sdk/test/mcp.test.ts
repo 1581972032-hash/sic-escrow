@@ -331,6 +331,26 @@ test("submit and dispute reject the zero hash in a dry run too", async () => {
   assert.equal(dispute.isError, true, dispute.raw);
 });
 
+test("sic_assign_worker and sic_resolve are listed, dry-run by default, and validate input", async () => {
+  delete process.env.SIC_MCP_ALLOW_WRITES;
+  const client = await connectServer();
+  const tools = (await client.listTools()).tools.map((t) => t.name);
+  assert.ok(tools.includes("sic_assign_worker"));
+  assert.ok(tools.includes("sic_resolve"));
+  const assign = textOf(
+    await client.callTool({
+      name: "sic_assign_worker",
+      arguments: { taskId: "1", worker: "0x1088eB47B6FB18160c68BE204C1e628c3fD4e8F1" },
+    }),
+  );
+  assert.equal(assign.isError, false, assign.raw);
+  assert.match(assign.raw, /dryRun/);
+  const badAddress = textOf(await client.callTool({ name: "sic_assign_worker", arguments: { taskId: "1", worker: "nope" } }));
+  assert.equal(badAddress.isError, true, badAddress.raw);
+  const badShare = textOf(await client.callTool({ name: "sic_resolve", arguments: { taskId: "1", workerShareBps: 10001 } }));
+  assert.equal(badShare.isError, true, badShare.raw);
+});
+
 test("redact hides the configured key with or without 0x, and keeps public hashes readable", () => {
   assert.equal(typeof mcp.redact, "function", "redact must be exported and secret-specific");
   const redact = mcp.redact;
@@ -374,6 +394,7 @@ test("CLI submit accepts a result that starts with dashes", async () => {
   assert.equal(inline.status, 0, inline.stderr);
   const missing = run("submit", "--task", taskId.toString(), "--result", "--task");
   assert.notEqual(missing.status, 0);
+});
 
 test("inSeconds preserves precision above MAX_SAFE_INTEGER", async () => {
   delete process.env.SIC_MCP_ALLOW_WRITES;

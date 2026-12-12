@@ -409,19 +409,19 @@ export function createSicMcpServer(): McpServer {
   function registerTaskWrite(
     name: string,
     description: string,
-    call: (client: SicClient, taskId: bigint, extra: { result?: string; reason?: string }) => Promise<{ hash: string }>,
+    call: (client: SicClient, taskId: bigint, extra: { result?: string; reason?: string; worker?: string; workerShareBps?: number }) => Promise<{ hash: string }>,
     extraSchema: Record<string, z.ZodTypeAny> = {},
   ) {
     server.registerTool(
       name,
       { description, inputSchema: { ...taskIdField, ...extraSchema } },
-      async (input: { taskId: string; result?: string; reason?: string }) =>
+      async (input: { taskId: string; result?: string; reason?: string; worker?: string; workerShareBps?: number }) =>
         guarded(async () => {
           const taskId = parseTaskId(input.taskId);
           // Validate before the dry-run branch so a dry run fails exactly where a real call would.
           if (input.result !== undefined) requirePayloadHash(input.result, "result");
           if (input.reason !== undefined) requirePayloadHash(input.reason, "reason");
-          const detail = { taskId: taskId.toString(), result: input.result, reason: input.reason };
+          const detail = { taskId: taskId.toString(), result: input.result, reason: input.reason, worker: input.worker, workerShareBps: input.workerShareBps };
           if (!writesAllowed()) return dry(name, detail);
           const { client } = await session();
           if (!client) throw new Error("Set SIC_PRIVATE_KEY to send a transaction. The key is never printed or returned.");
@@ -438,6 +438,24 @@ export function createSicMcpServer(): McpServer {
     );
   }
 
+  registerTaskWrite(
+    "sic_assign_worker",
+    "Assign a specific worker to an open task. Only the poster can do this, and only while the task is still unclaimed. Dry-run unless SIC_MCP_ALLOW_WRITES=true.",
+    (client, taskId, extra) => {
+      if (!extra.worker) throw new Error("worker is required.");
+      return client.assignWorker(taskId, validateWorkerAddress(extra.worker));
+    },
+    { worker: z.string().regex(/^0x[a-fA-F0-9]{40}$/, "Must be a 0x-prefixed 20-byte address.").describe("Worker address (0x...).") },
+  );
+  registerTaskWrite(
+    "sic_resolve",
+    "Resolve a disputed task. Only the arbiter can do this. workerShareBps is the worker's share in basis points (0 to 10000). Use sic_preview_resolve first. Dry-run unless SIC_MCP_ALLOW_WRITES=true.",
+    (client, taskId, extra) => {
+      if (extra.workerShareBps === undefined) throw new Error("workerShareBps is required.");
+      return client.resolveDispute(taskId, extra.workerShareBps);
+    },
+    { workerShareBps: z.number().int().min(0).max(10000).describe("Worker share in basis points (0-10000).") },
+  );
   registerTaskWrite(
     "sic_claim",
     "Claim an open task as the connected signer. The poster cannot claim their own task. Dry-run unless SIC_MCP_ALLOW_WRITES=true. Does not move USDC.",
