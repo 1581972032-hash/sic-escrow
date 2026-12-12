@@ -18,6 +18,7 @@ Commands:
   accept     --task <id>
   dispute    --task <id> --reason <text or 0x hash>
   resolve    --task <id> --worker-bps <0-10000>
+  preview-resolve --task <id> --worker-bps <0-10000>
   refund     --task <id>
   cancel     --task <id>
   finalize   --task <id>
@@ -294,6 +295,21 @@ async function run(command: string, argv: string[]): Promise<void> {
       printTx(
         await api.resolveDispute(parseTaskId(requireFlag(argv, "task")), parseShare(requireFlag(argv, "worker-bps"))),
       );
+      return;
+    }
+    case "preview-resolve": {
+      const api = await reader();
+      const taskId = parseTaskId(requireFlag(argv, "task"));
+      const workerBps = parseShare(requireFlag(argv, "worker-bps"));
+      const split = await api.previewResolve(taskId, workerBps);
+      const symbol = await api.symbol();
+      console.log(`task          ${taskId}`);
+      console.log(`worker bps    ${workerBps}`);
+      console.log(`worker gross  ${await api.format(split.workerGross)} ${symbol} (${split.workerGross} base units)`);
+      console.log(`fee           ${await api.format(split.fee)} ${symbol} (${split.fee} base units)`);
+      console.log(`worker net    ${await api.format(split.workerNet)} ${symbol} (${split.workerNet} base units)`);
+      console.log(`poster refund ${await api.format(split.posterRefund)} ${symbol} (${split.posterRefund} base units)`);
+      console.log("preview only. Nothing was resolved or moved.");
       return;
     }
     case "refund": {

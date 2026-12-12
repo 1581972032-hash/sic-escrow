@@ -152,6 +152,13 @@ function parseTaskId(value: string): bigint {
   return BigInt(value);
 }
 
+function parseWorkerBps(value: string): number {
+  if (!/^\d+$/.test(value)) throw new Error("workerBps must be an integer from 0 to 10000.");
+  const bps = Number(value);
+  if (bps > 10_000) throw new Error(`workerBps must be from 0 to 10000. Got ${value}.`);
+  return bps;
+}
+
 function spendLimitBaseUnits(decimals: number): bigint {
   const raw = process.env.SIC_MCP_MAX_TASK_USDC?.trim() || "5";
   return parseDecimalUsdc(raw, decimals);
@@ -492,6 +499,42 @@ export function createSicMcpServer(): McpServer {
         return ok({
           ...task,
           amountUsdc: formatUnitsExact(task.amount, decimals),
+        });
+      }),
+  );
+
+  server.registerTool(
+    "sic_preview_resolve",
+    {
+      description:
+        "Preview a dispute split: what the worker gross/net, protocol fee, and poster refund would be if the arbiter resolved this task with the given worker share. workerBps is the worker's gross share in basis points (0 = full refund, 10000 = full worker payment, fee applied to the gross share only). Read-only; matches previewResolve on-chain and the numbers sic_resolve/sic_dispute settlement would produce. Use before sic_resolve to sanity-check a split.",
+      inputSchema: {
+        ...taskIdField,
+        workerBps: z
+          .string()
+          .describe("Worker gross share in basis points, integer 0 to 10000 (5000 = 50%)."),
+      },
+    },
+    async ({ taskId, workerBps }) =>
+      guarded(async () => {
+        const { reader } = await session();
+        const id = parseTaskId(taskId);
+        const bps = parseWorkerBps(workerBps);
+        const split = await reader.previewResolve(id, bps);
+        const decimals = await reader.decimals();
+        const symbol = await reader.symbol();
+        return ok({
+          taskId: id.toString(),
+          workerBps: bps.toString(),
+          workerGross: split.workerGross.toString(),
+          workerGrossUsdc: formatUnitsExact(split.workerGross, decimals),
+          fee: split.fee.toString(),
+          feeUsdc: formatUnitsExact(split.fee, decimals),
+          workerNet: split.workerNet.toString(),
+          workerNetUsdc: formatUnitsExact(split.workerNet, decimals),
+          posterRefund: split.posterRefund.toString(),
+          posterRefundUsdc: formatUnitsExact(split.posterRefund, decimals),
+          symbol,
         });
       }),
   );

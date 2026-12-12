@@ -98,6 +98,10 @@ export type SicReader = {
   format: (amount: bigint) => Promise<string>;
   quoteFee: (amount: bigint) => Promise<{ fee: bigint; workerNet: bigint }>;
   previewRelease: (taskId: bigint) => Promise<{ workerNet: bigint; fee: bigint; posterRefund: bigint }>;
+  previewResolve: (
+    taskId: bigint,
+    workerShareBps: number,
+  ) => Promise<{ workerNet: bigint; fee: bigint; posterRefund: bigint; workerGross: bigint }>;
 };
 
 export type SicClient = SicReader & {
@@ -444,6 +448,20 @@ function buildReader(publicClient: PublicClient, chainId: number, escrow: Addres
         args: [taskId],
       });
       return { workerNet, fee, posterRefund };
+    },
+    async previewResolve(taskId, workerShareBps) {
+      if (!Number.isInteger(workerShareBps) || workerShareBps < 0 || workerShareBps > 10_000) {
+        throw new Error(
+          `workerShareBps must be an integer from 0 to 10000. Got ${workerShareBps}. The contract reverts with ShareOutOfRange outside this range.`,
+        );
+      }
+      const [workerNet, fee, posterRefund, workerGross] = await publicClient.readContract({
+        address: escrow,
+        abi: sicEscrowAbi,
+        functionName: "previewResolve",
+        args: [taskId, workerShareBps],
+      });
+      return { workerNet, fee, posterRefund, workerGross };
     },
   };
 }
