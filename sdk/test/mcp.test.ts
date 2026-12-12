@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { spawn, type ChildProcess } from "node:child_process";
+import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { after, before, describe, test } from "node:test";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -7,12 +7,17 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import {
   createPublicClient,
   createWalletClient,
+  erc20Abi,
   http,
+  keccak256,
+  toBytes,
   type Address,
   type Hex,
 } from "viem";
 import { ANVIL } from "../scripts/anvilAccounts.ts";
+import { createSicClient } from "../src/client.ts";
 import { createSicMcpServer } from "../src/mcp.ts";
+import * as mcp from "../src/mcp.ts";
 
 const RPC_PORT = 18561;
 const MAINNET_PORT = 18562;
@@ -265,5 +270,109 @@ test("chain 8453 is refused unless SIC_MAINNET=true", async () => {
   assert.match(result.raw, /SIC_MAINNET/);
   assert.equal(result.raw.includes(ANVIL.poster.privateKey), false);
   process.env.SIC_RPC_URL = previousRpc;
+});
+
+async function posterAllowance(): Promise<bigint> {
+  const publicClient = createPublicClient({ transport: http(RPC_URL) });
+  return publicClient.readContract({
+    address: usdc,
+    abi: erc20Abi,
+    functionName: "allowance",
+    args: [ANVIL.poster.address, escrow],
+  });
+}
+
+const ZERO_HASH = `0x${"0".repeat(64)}`;
+
+for (const writes of [false, true]) {
+  test(`post is validated before any transaction (writes ${writes ? "on" : "off"})`, async () => {
+    process.env.SIC_MCP_ALLOW_WRITES = String(writes);
+    process.env.SIC_PRIVATE_KEY = ANVIL.poster.privateKey;
+    process.env.SIC_RPC_URL = RPC_URL;
+    const allowanceBefore = await posterAllowance();
+    const client = await connectServer();
+    const call = async (args: Record<string, string>) =>
+      textOf(await client.callTool({ name: "sic_post_task", arguments: { amount: "1000000", ...args } }));
+
+    const past = await call({ deadline: "1", spec: "A task." });
+    assert.equal(past.isError, true, past.raw);
+    assert.match(past.raw, /not in the future/);
+
+    const emptySpec = await call({ inSeconds: "3600", spec: ZERO_HASH });
+    assert.equal(emptySpec.isError, true, emptySpec.raw);
+    assert.match(emptySpec.raw, /zero bytes32 hash/);
+
+    const notAddress = await call({ inSeconds: "3600", spec: "A task.", worker: "not-an-address" });
+    assert.equal(notAddress.isError, true, notAddress.raw);
+
+    const zeroWorker = await call({
+      inSeconds: "3600",
+      spec: "A task.",
+      worker: "0x0000000000000000000000000000000000000000",
+    });
+    assert.equal(zeroWorker.isError, true, zeroWorker.raw);
+    assert.match(zeroWorker.raw, /zero address/);
+
+    const selfWorker = await call({ inSeconds: "3600", spec: "A task.", worker: ANVIL.poster.address });
+    assert.equal(selfWorker.isError, true, selfWorker.raw);
+    assert.match(selfWorker.raw, /poster cannot be assigned/);
+
+    assert.equal(await posterAllowance(), allowanceBefore, "no approve may be sent for a call that cannot succeed");
+    delete process.env.SIC_MCP_ALLOW_WRITES;
+  });
+}
+
+test("submit and dispute reject the zero hash in a dry run too", async () => {
+  delete process.env.SIC_MCP_ALLOW_WRITES;
+  const client = await connectServer();
+  const submit = textOf(await client.callTool({ name: "sic_submit", arguments: { taskId: "1", result: ZERO_HASH } }));
+  assert.equal(submit.isError, true, submit.raw);
+  const dispute = textOf(await client.callTool({ name: "sic_dispute", arguments: { taskId: "1", reason: ZERO_HASH } }));
+  assert.equal(dispute.isError, true, dispute.raw);
+});
+
+test("redact hides the configured key with or without 0x, and keeps public hashes readable", () => {
+  assert.equal(typeof mcp.redact, "function", "redact must be exported and secret-specific");
+  const redact = mcp.redact;
+  const key = ANVIL.poster.privateKey;
+  const txHash = `0x${"ab".repeat(32)}`;
+  process.env.SIC_PRIVATE_KEY = key;
+  const hidden = redact(`failed with ${key} and ${key.slice(2)} for tx ${txHash}`);
+  assert.equal(hidden.includes(key.slice(2)), false);
+  assert.match(hidden, new RegExp(txHash));
+  assert.equal(redact(`Transaction reverted: ${txHash}`), `Transaction reverted: ${txHash}`);
+  process.env.SIC_PRIVATE_KEY = ANVIL.poster.privateKey;
+});
+
+test("CLI submit accepts a result that starts with dashes", async () => {
+  const poster = await createSicClient({ rpcUrl: RPC_URL, escrow, usdc, privateKey: ANVIL.poster.privateKey });
+  const deadline = BigInt(Math.floor(Date.now() / 1000) + 3600);
+  const { taskId } = await poster.postTask(1_000_000n, deadline, "CLI dash test");
+  const env = {
+    ...process.env,
+    SIC_RPC_URL: RPC_URL,
+    SIC_ESCROW_ADDRESS: escrow,
+    SIC_USDC_ADDRESS: usdc,
+    SIC_PRIVATE_KEY: ANVIL.worker.privateKey,
+  };
+  const run = (...args: string[]) =>
+    spawnSync(process.execPath, ["--import", "tsx", "src/cli.ts", ...args], {
+      cwd: new URL("..", import.meta.url),
+      env,
+      encoding: "utf8",
+    });
+  const claimed = run("claim", "--task", taskId.toString());
+  assert.equal(claimed.status, 0, claimed.stderr);
+  const result = "---\ntitle: report\n---\n-- first finding";
+  const submitted = run("submit", "--task", taskId.toString(), "--result", result);
+  assert.equal(submitted.status, 0, submitted.stderr);
+  const task = await poster.readTask(taskId);
+  assert.equal(task.statusName, "Submitted");
+  assert.equal(task.resultHash, keccak256(toBytes(result)));
+
+  const inline = run("read", `--task=${taskId.toString()}`);
+  assert.equal(inline.status, 0, inline.stderr);
+  const missing = run("submit", "--task", taskId.toString(), "--result", "--task");
+  assert.notEqual(missing.status, 0);
 });
 });

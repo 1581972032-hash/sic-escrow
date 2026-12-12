@@ -158,6 +158,33 @@ export function hashPayload(value: string): Hex {
   return keccak256(toBytes(value));
 }
 
+const ZERO_HASH: Hex = "0x0000000000000000000000000000000000000000000000000000000000000000";
+
+/// Hash a payload the way the escrow will see it, and refuse the zero hash, which the contract
+/// rejects with `EmptyHash()`. Checked before any transaction so no gas is spent on a doomed call.
+export function requirePayloadHash(value: string, label = "payload"): Hex {
+  const hash = hashPayload(value);
+  if (hash === ZERO_HASH) throw new Error(`${label} hash cannot be the zero bytes32 hash.`);
+  return hash;
+}
+
+/// The escrow rejects a deadline that is not in the future with `DeadlineNotFuture()`.
+export function assertFutureDeadline(deadline: bigint): void {
+  if (deadline <= BigInt(Math.floor(Date.now() / 1000))) {
+    throw new Error(`deadline ${deadline} is not in the future.`);
+  }
+}
+
+/// The escrow rejects the zero address and a worker equal to the poster (`PosterCannotWork()`).
+export function validateWorkerAddress(worker: string, poster?: Address): Address {
+  const checked = asAddress(worker, "worker");
+  if (checked === "0x0000000000000000000000000000000000000000") throw new Error("worker cannot be the zero address.");
+  if (poster !== undefined && checked.toLowerCase() === poster.toLowerCase()) {
+    throw new Error("poster cannot be assigned as worker.");
+  }
+  return checked;
+}
+
 export async function createSicReader(options: ReaderOptions): Promise<SicReader> {
   const escrow = asAddress(options.escrow, "escrow");
   const usdc = asAddress(options.usdc, "usdc");
@@ -205,6 +232,8 @@ export async function createSicClient(options: ClientOptions): Promise<SicClient
     ...reader,
     account: account.address,
     async postTask(amount, deadline, spec) {
+      assertFutureDeadline(deadline);
+      const specHash = requirePayloadHash(spec, "spec");
       const allowance = await publicClient.readContract({
         address: usdc,
         abi: erc20Abi,
@@ -230,7 +259,7 @@ export async function createSicClient(options: ClientOptions): Promise<SicClient
         await wait(approveHash);
       }
 
-      const { hash, receipt } = await send("postTask", [amount, deadline, hashPayload(spec)]);
+      const { hash, receipt } = await send("postTask", [amount, deadline, specHash]);
       const posted = parseEventLogs({
         abi: sicEscrowAbi,
         eventName: "TaskPosted",
@@ -241,6 +270,9 @@ export async function createSicClient(options: ClientOptions): Promise<SicClient
       return { hash, taskId };
     },
     async postAndAssign(amount, deadline, spec, worker) {
+      assertFutureDeadline(deadline);
+      const specHash = requirePayloadHash(spec, "spec");
+      const assignee = validateWorkerAddress(worker, account.address);
       const allowance = await publicClient.readContract({
         address: usdc,
         abi: erc20Abi,
@@ -265,7 +297,7 @@ export async function createSicClient(options: ClientOptions): Promise<SicClient
         });
         await wait(approveHash);
       }
-      const { hash, receipt } = await send("postAndAssign", [amount, deadline, hashPayload(spec), worker]);
+      const { hash, receipt } = await send("postAndAssign", [amount, deadline, specHash, assignee]);
       const posted = parseEventLogs({
         abi: sicEscrowAbi,
         eventName: "TaskPosted",
@@ -277,9 +309,9 @@ export async function createSicClient(options: ClientOptions): Promise<SicClient
     },
     claimTask: (taskId) => send("claimTask", [taskId]),
     assignWorker: (taskId, worker) => send("assignWorker", [taskId, worker]),
-    submitResult: (taskId, result) => send("submitResult", [taskId, hashPayload(result)]),
+    submitResult: (taskId, result) => send("submitResult", [taskId, requirePayloadHash(result, "result")]),
     acceptTask: (taskId) => send("acceptTask", [taskId]),
-    disputeTask: (taskId, reason) => send("disputeTask", [taskId, hashPayload(reason)]),
+    disputeTask: (taskId, reason) => send("disputeTask", [taskId, requirePayloadHash(reason, "reason")]),
     resolveDispute: (taskId, workerShareBps) => send("resolveDispute", [taskId, workerShareBps]),
     refundTask: (taskId) => send("refundTask", [taskId]),
     cancelTask: (taskId) => send("cancelTask", [taskId]),

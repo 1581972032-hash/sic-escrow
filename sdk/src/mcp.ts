@@ -6,8 +6,12 @@ import { pathToFileURL } from "node:url";
 import { BaseError, type Address } from "viem";
 import { z } from "zod";
 import {
+  asAddress,
+  assertFutureDeadline,
   createSicClient,
   createSicReader,
+  requirePayloadHash,
+  validateWorkerAddress,
   type SicClient,
   type SicReader,
 } from "./client.ts";
@@ -37,8 +41,18 @@ function json(value: unknown): string {
   return JSON.stringify(value, (_key, item) => (typeof item === "bigint" ? item.toString() : item), 2);
 }
 
-function redact(text: string): string {
-  return text.replace(/0x[0-9a-fA-F]{64}\b/g, "0x[redacted]");
+/// Hides the configured signing key, with or without the 0x prefix, wherever it appears. Other
+/// 32-byte values, such as transaction and spec hashes, are public and stay readable.
+export function redact(text: string): string {
+  let out = text;
+  for (const name of ["SIC_PRIVATE_KEY", "PRIVATE_KEY"]) {
+    const secret = process.env[name]?.trim();
+    if (!secret || secret.length < 8) continue;
+    const bare = secret.replace(/^0x/i, "");
+    const escaped = bare.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    out = out.replace(new RegExp(`(?:0x)?${escaped}`, "gi"), "[redacted]");
+  }
+  return out;
 }
 
 function fail(message: string): ToolResult {
@@ -109,6 +123,12 @@ function parseAmount(input: { amount?: string; amountUsdc?: string }, decimals: 
 }
 
 function parseDeadline(input: { deadline?: string; inSeconds?: string }): bigint {
+  const deadline = readDeadline(input);
+  assertFutureDeadline(deadline);
+  return deadline;
+}
+
+function readDeadline(input: { deadline?: string; inSeconds?: string }): bigint {
   if (input.deadline && input.inSeconds) {
     throw new Error(`Pass deadline or inSeconds, not both. ${deadlineHelp}`);
   }
@@ -145,19 +165,21 @@ async function session(): Promise<{ reader: SicReader; client: SicClient | null 
     throw new Error("Set SIC_RPC_URL, SIC_ESCROW_ADDRESS, and SIC_USDC_ADDRESS. Chain 8453 also requires SIC_MAINNET=true.");
   }
   const privateKey = process.env.SIC_PRIVATE_KEY;
+  const escrowAddress = asAddress(escrow, "SIC_ESCROW_ADDRESS");
+  const usdcAddress = asAddress(usdc, "SIC_USDC_ADDRESS");
   if (privateKey) {
     const client = await createSicClient({
       rpcUrl,
-      escrow: escrow as Address,
-      usdc: usdc as Address,
+      escrow: escrowAddress,
+      usdc: usdcAddress,
       privateKey,
     });
     return { reader: client, client };
   }
   const reader = await createSicReader({
     rpcUrl,
-    escrow: escrow as Address,
-    usdc: usdc as Address,
+    escrow: escrowAddress,
+    usdc: usdcAddress,
   });
   return { reader, client: null };
 }
@@ -175,6 +197,8 @@ async function preparePost(input: {
   const symbol = await reader.symbol();
   const amount = parseAmount(input, decimals);
   const deadline = parseDeadline(input);
+  const specHash = requirePayloadHash(input.spec, "spec");
+  const worker = input.worker === undefined ? undefined : validateWorkerAddress(input.worker, client?.account);
   const limit = spendLimitBaseUnits(decimals);
   const config = await reader.readConfig();
   if (amount > limit) {
@@ -215,9 +239,10 @@ async function preparePost(input: {
     balance,
     allowance,
     needsApproval: allowance !== null && allowance < amount,
-    call: input.worker ? "postAndAssign" : "postTask",
-    worker: input.worker,
+    call: worker ? "postAndAssign" : "postTask",
+    worker,
     spec: input.spec,
+    specHash,
   };
 }
 
@@ -386,6 +411,9 @@ export function createSicMcpServer(): McpServer {
       async (input: { taskId: string; result?: string; reason?: string }) =>
         guarded(async () => {
           const taskId = parseTaskId(input.taskId);
+          // Validate before the dry-run branch so a dry run fails exactly where a real call would.
+          if (input.result !== undefined) requirePayloadHash(input.result, "result");
+          if (input.reason !== undefined) requirePayloadHash(input.reason, "reason");
           const detail = { taskId: taskId.toString(), result: input.result, reason: input.reason };
           if (!writesAllowed()) return dry(name, detail);
           const { client } = await session();
@@ -413,6 +441,7 @@ export function createSicMcpServer(): McpServer {
     "Submit a result for a task the signer has claimed. result is UTF-8 text, or a 0x-prefixed 32-byte hash. The contract stores keccak256 of text. Deadline is a unix timestamp in seconds. Dry-run unless SIC_MCP_ALLOW_WRITES=true.",
     (client, taskId, extra) => {
       if (!extra.result) throw new Error("result is required.");
+      requirePayloadHash(extra.result, "result");
       return client.submitResult(taskId, extra.result);
     },
     { result: z.string().describe("Result text, or a 0x bytes32 hash.") },
@@ -427,6 +456,7 @@ export function createSicMcpServer(): McpServer {
     "Poster or worker opens a dispute during the review window. reason is UTF-8 text or a 0x bytes32 hash. Dry-run unless SIC_MCP_ALLOW_WRITES=true.",
     (client, taskId, extra) => {
       if (!extra.reason) throw new Error("reason is required.");
+      requirePayloadHash(extra.reason, "reason");
       return client.disputeTask(taskId, extra.reason);
     },
     { reason: z.string().describe("Dispute reason text, or a 0x bytes32 hash.") },

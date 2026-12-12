@@ -58,11 +58,31 @@ function loadEnvFiles(): void {
   }
 }
 
+const KNOWN_FLAGS = new Set([
+  "--task",
+  "--amount",
+  "--deadline",
+  "--in",
+  "--spec",
+  "--worker",
+  "--result",
+  "--reason",
+  "--worker-bps",
+  "--help",
+]);
+
+/// Reads `--name value` or `--name=value`. A value may start with dashes (Markdown such as `---`
+/// or `-- item`); only a known option name in the value position counts as a missing value.
 function flag(argv: string[], name: string): string | undefined {
+  const prefix = `--${name}=`;
+  const inline = argv.find((arg, position) => position > 0 && arg.startsWith(prefix));
+  if (inline !== undefined) return inline.slice(prefix.length);
   const index = argv.indexOf(`--${name}`);
   if (index === -1) return undefined;
   const value = argv[index + 1];
-  if (value === undefined || value.startsWith("--")) throw new Error(`--${name} needs a value.`);
+  if (value === undefined || KNOWN_FLAGS.has(value.split("=")[0] ?? "")) {
+    throw new Error(`--${name} needs a value.`);
+  }
   return value;
 }
 
