@@ -136,7 +136,7 @@ function readDeadline(input: { deadline?: string; inSeconds?: string }): bigint 
     if (!/^[1-9]\d*$/.test(input.inSeconds)) {
       throw new Error(`inSeconds must be a positive integer number of seconds. ${deadlineHelp}`);
     }
-    return BigInt(Math.floor(Date.now() / 1000) + Number(input.inSeconds));
+    return BigInt(Math.floor(Date.now() / 1000)) + BigInt(input.inSeconds);
   }
   if (input.deadline) {
     if (!/^[1-9]\d*$/.test(input.deadline)) {

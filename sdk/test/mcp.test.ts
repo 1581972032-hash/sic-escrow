@@ -374,5 +374,27 @@ test("CLI submit accepts a result that starts with dashes", async () => {
   assert.equal(inline.status, 0, inline.stderr);
   const missing = run("submit", "--task", taskId.toString(), "--result", "--task");
   assert.notEqual(missing.status, 0);
+
+test("inSeconds preserves precision above MAX_SAFE_INTEGER", async () => {
+  delete process.env.SIC_MCP_ALLOW_WRITES;
+  const client = await connectServer();
+  const largeSeconds = "9999999999999999";
+  const beforeSec = BigInt(Math.floor(Date.now() / 1000));
+  const posted = textOf(
+    await client.callTool({
+      name: "sic_post_task",
+      arguments: {
+        amount: "1000000",
+        inSeconds: largeSeconds,
+        spec: "Large deadline precision test.",
+      },
+    }),
+  );
+  const afterSec = BigInt(Math.floor(Date.now() / 1000));
+  assert.equal(posted.isError, false, posted.raw);
+  const body = posted.body as { deadlineUnixSeconds: string };
+  const got = BigInt(body.deadlineUnixSeconds);
+  assert.ok(got >= beforeSec + BigInt(largeSeconds));
+  assert.ok(got <= afterSec + BigInt(largeSeconds));
 });
 });

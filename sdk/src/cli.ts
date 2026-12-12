@@ -112,7 +112,7 @@ function parseDeadline(argv: string[]): bigint {
   }
   if (relative !== undefined) {
     if (!/^\d+$/.test(relative)) throw new Error("--in must be a whole number of seconds.");
-    return BigInt(Math.floor(Date.now() / 1000) + Number(relative));
+    return BigInt(Math.floor(Date.now() / 1000)) + BigInt(relative);
   }
   if (!/^\d+$/.test(absolute ?? "")) throw new Error("--deadline must be a unix timestamp in seconds.");
   return BigInt(absolute ?? "0");
