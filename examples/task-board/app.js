@@ -84,7 +84,7 @@ async function batchCall(url, calls) {
   const byId = new Map(list.map((entry) => [entry.id, entry]));
   return calls.map((call, i) => {
     const entry = byId.get(i + 1);
-    if (!entry) throw new Error(`missing response for ${call.label}`);
+    if (!entry) throw new Error(`missing response for ${i + 1}`);
     if (entry.error) throw new Error(`${call.label}: ${entry.error.message || "call failed"}`);
     if (typeof entry.result !== "string") throw new Error(`${call.label}: empty result`);
     return entry.result;

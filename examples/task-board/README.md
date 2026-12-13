@@ -96,27 +96,45 @@ retrying in a loop.
 ## Offline regression test
 
 ```bash
-node --test examples/task-board/test/decode.test.mjs
+node --test examples/task-board/test/task-board.test.mjs
 ```
 
-Nine tests, no network, no dependencies, no build step. `test/fixtures.json`
+Thirteen tests, no network, no dependencies, no build step. `test/fixtures.json`
 holds four raw `eth_call` results captured from Base mainnet at block
-**69755604** (`getTask(1)`–`getTask(4)`), and the test pins every decoded field
-against those bytes: poster, worker, amount, deadline, postedAt, submittedAt,
-feeBps, status name, and all three hashes. It also covers the paths that are
-easy to get wrong and impossible to see in a browser:
+**69755604** (`getTask(1)`-`getTask(4)`), read from two independent endpoints
+(`mainnet.base.org` and `base.publicnode.com`) and compared byte for byte, so the
+expected values are the contract's answers rather than our reading of them. Every
+decoded field is pinned: poster, worker, amount, deadline, postedAt, submittedAt,
+feeBps, status name, and all three hashes.
 
-- a status index outside the enum degrades to `Unknown(n)` instead of throwing
-  or printing scientific notation;
+The ABI layer covers the paths that are easy to get wrong and impossible to see
+in a browser:
+
+- a status index outside the enum degrades to `Unknown(n)` instead of throwing or
+  printing scientific notation;
 - a truncated `getTask` result is rejected rather than half-decoded;
 - `amount` on settled tasks really is `0`, which is the raw value the UI has to
   explain rather than hide;
 - `VERSION()`'s dynamic-string ABI tail decodes to `0.3.0`.
 
-The fixtures were cross-checked against a second, independent RPC endpoint at
-the same block, so the expected values are the contract's answers rather than
-our reading of them. If a contract upgrade changes the `Task` struct, this test
-goes red before the page starts mislabelling tasks.
+The JSON-RPC layer is covered too, because public endpoints misbehave in ways a
+demo never shows:
+
+- a batch reply that arrives **out of order** is matched by `id`, not by array
+  position;
+- an `HTTP 429` from one endpoint rejects with its status, so `callWithFallback`
+  can move on to the next endpoint;
+- a JSON-RPC `error` object becomes a rejection instead of a silent zero;
+- a batch missing one reply is rejected instead of rendering a blank row.
+
+Two real defects were found while writing these, and both are fixed here:
+`status` went through `Number()` and lost precision above the safe integer range,
+so a status index outside the enum rendered as `Unknown(1.157920892373162e+77)`;
+and a dropped batch reply reported `missing response for undefined` instead of
+naming the task that went missing.
+
+If a contract upgrade changes the `Task` struct, this test goes red before the
+page starts mislabelling tasks.
 
 ## Manual check against the live contract
 

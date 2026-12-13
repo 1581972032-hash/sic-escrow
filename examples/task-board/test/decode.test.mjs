@@ -43,7 +43,7 @@ function stubNode() {
 // minimal DOM stub. Its top-level `function` declarations land on the sandbox,
 // which is how the tests reach the decoder without adding an export shim to the
 // page itself.
-function loadBoard() {
+function loadBoard(fetchImpl = () => Promise.reject(new Error("offline test"))) {
   const sandbox = {
     document: {
       readyState: "complete",
@@ -64,7 +64,8 @@ function loadBoard() {
     setTimeout,
     clearTimeout,
     // The board calls fetch() on boot; refusing here keeps the test hermetic.
-    fetch: () => Promise.reject(new Error("offline test")),
+    AbortController,
+    fetch: fetchImpl,
   };
   sandbox.window = sandbox;
   sandbox.globalThis = sandbox;
@@ -206,4 +207,63 @@ test("VERSION() string decodes from the dynamic ABI tail", () => {
     Buffer.from("0.3.0").toString("hex").padEnd(64, "0");
   assert.equal(board.decodeString(hex), "0.3.0");
   assert.equal(board.decodeString("0x"), "—");
+});
+
+/* ------------------------------------------------------------------ */
+/* JSON-RPC plumbing: out-of-order replies, rate limits, missing rows   */
+/* ------------------------------------------------------------------ */
+
+// Answers a JSON-RPC batch with whatever `handler` returns for it.
+function rpcStub(handler) {
+  return (url, init) =>
+    Promise.resolve({
+      ok: true,
+      status: 200,
+      json: () => Promise.resolve(handler(JSON.parse(init.body))),
+    });
+}
+
+// getTask(uint256) = 0x1d65e77e + the id padded to a 32-byte word.
+const GET_TASK = "0x1d65e77e";
+const getTaskData = (id) => GET_TASK + id.toString(16).padStart(64, "0");
+const rpcCalls = () => [1, 2, 3, 4].map((id) => ({ data: getTaskData(id) }));
+
+test("an out-of-order batch is matched by id, not by array position", async () => {
+  const b = loadBoard(
+    rpcStub((req) =>
+      req
+        .map((p) => ({ jsonrpc: "2.0", id: p.id, result: fixtures.tasks[String(p.id)] }))
+        .reverse(),
+    ),
+  );
+  const out = await b.batchCall("https://rpc.invalid", rpcCalls());
+  assert.deepEqual(out, [1, 2, 3, 4].map((id) => fixtures.tasks[String(id)]));
+});
+
+test("a rate-limited endpoint rejects with its status so the caller can fall back", async () => {
+  const b = loadBoard(() =>
+    Promise.resolve({ ok: false, status: 429, json: () => Promise.resolve({}) }),
+  );
+  await assert.rejects(() => b.batchCall("https://rpc.invalid", rpcCalls()), /HTTP 429/);
+});
+
+test("a JSON-RPC error object becomes a rejection, never a silent zero", async () => {
+  const b = loadBoard(
+    rpcStub(() => ({ jsonrpc: "2.0", id: 1, error: { code: -32000, message: "execution reverted" } })),
+  );
+  await assert.rejects(
+    () => b.batchCall("https://rpc.invalid", [{ data: getTaskData(1) }]),
+    /execution reverted/,
+  );
+});
+
+test("a batch missing one reply is rejected instead of rendering a blank row", async () => {
+  const b = loadBoard(
+    rpcStub((req) =>
+      req
+        .filter((p) => p.id !== 3)
+        .map((p) => ({ jsonrpc: "2.0", id: p.id, result: fixtures.tasks[String(p.id)] })),
+    ),
+  );
+  await assert.rejects(() => b.batchCall("https://rpc.invalid", rpcCalls()), /missing response for 3/);
 });
