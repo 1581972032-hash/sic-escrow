@@ -147,7 +147,8 @@ function decodeBytes32(w) {
 function decodeTask(hex) {
   if (!hex || hex.length < 2 + 11 * 64) throw new Error("short getTask result");
   const amount = BigInt("0x" + (word(hex, 2) || "0"));
-  const statusIndex = Number(BigInt("0x" + (word(hex, 7) || "0")));
+  const statusBig = BigInt("0x" + (word(hex, 7) || "0"));
+  const statusIndex = Number(statusBig);
   return {
     poster: decodeAddress(word(hex, 0)),
     worker: decodeAddress(word(hex, 1)),
@@ -156,7 +157,7 @@ function decodeTask(hex) {
     postedAt: Number(BigInt("0x" + (word(hex, 4) || "0"))),
     submittedAt: Number(BigInt("0x" + (word(hex, 5) || "0"))),
     feeBps: Number(BigInt("0x" + (word(hex, 6) || "0"))),
-    status: STATUS[statusIndex] || `Unknown(${statusIndex})`,
+    status: STATUS[statusIndex] || `Unknown(${statusBig})`,
     specHash: decodeBytes32(word(hex, 8)),
     resultHash: decodeBytes32(word(hex, 9)),
     disputeReasonHash: decodeBytes32(word(hex, 10)),

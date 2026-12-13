@@ -93,6 +93,31 @@ polling loop — data loads once and again only when the user presses Refresh. I
 every endpoint fails, the page prints the collected errors and waits instead of
 retrying in a loop.
 
+## Offline regression test
+
+```bash
+node --test examples/task-board/test/decode.test.mjs
+```
+
+Nine tests, no network, no dependencies, no build step. `test/fixtures.json`
+holds four raw `eth_call` results captured from Base mainnet at block
+**69755604** (`getTask(1)`–`getTask(4)`), and the test pins every decoded field
+against those bytes: poster, worker, amount, deadline, postedAt, submittedAt,
+feeBps, status name, and all three hashes. It also covers the paths that are
+easy to get wrong and impossible to see in a browser:
+
+- a status index outside the enum degrades to `Unknown(n)` instead of throwing
+  or printing scientific notation;
+- a truncated `getTask` result is rejected rather than half-decoded;
+- `amount` on settled tasks really is `0`, which is the raw value the UI has to
+  explain rather than hide;
+- `VERSION()`'s dynamic-string ABI tail decodes to `0.3.0`.
+
+The fixtures were cross-checked against a second, independent RPC endpoint at
+the same block, so the expected values are the contract's answers rather than
+our reading of them. If a contract upgrade changes the `Task` struct, this test
+goes red before the page starts mislabelling tasks.
+
 ## Manual check against the live contract
 
 ```bash
