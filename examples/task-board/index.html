@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SIC Task Board — Base mainnet</title>
+<style>
+  :root {
+    --bg: #0b0d12;
+    --panel: #14171f;
+    --panel-2: #1b1f2a;
+    --line: #262c3a;
+    --text: #e6e9f0;
+    --muted: #8b93a7;
+    --accent: #6ee7b7;
+    --open: #6ee7b7;
+    --work: #93c5fd;
+    --dispute: #fca5a5;
+    --done: #a5b4fc;
+    --warn: #fbbf24;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font: 14px/1.5 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  .wrap { max-width: 1180px; margin: 0 auto; padding: 28px 20px 64px; }
+  header h1 { margin: 0 0 6px; font-size: 22px; letter-spacing: -0.01em; }
+  header p { margin: 0; color: var(--muted); }
+  .meta {
+    display: flex; flex-wrap: wrap; gap: 8px 20px;
+    margin: 18px 0 14px; padding: 12px 14px;
+    background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
+    font-size: 13px; color: var(--muted);
+  }
+  .meta b { color: var(--text); font-weight: 600; }
+  .meta code { color: var(--text); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 14px; }
+  select, button {
+    font: inherit; color: var(--text);
+    background: var(--panel-2); border: 1px solid var(--line);
+    border-radius: 8px; padding: 7px 11px;
+  }
+  button { cursor: pointer; }
+  button:disabled { opacity: .5; cursor: default; }
+  button:hover:not(:disabled) { border-color: #3b4254; }
+  .spacer { flex: 1; }
+  .status { min-height: 20px; font-size: 13px; color: var(--muted); }
+  .status.err { color: var(--dispute); }
+  table { width: 100%; border-collapse: collapse; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+  thead th {
+    text-align: left; font-size: 12px; font-weight: 600; text-transform: uppercase;
+    letter-spacing: .06em; color: var(--muted);
+    background: var(--panel-2); padding: 10px 12px; border-bottom: 1px solid var(--line);
+  }
+  tbody td { padding: 11px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  tbody tr:last-child td { border-bottom: 0; }
+  tbody tr.is-open { background: rgba(110, 231, 183, .05); }
+  tbody tr.is-open td:first-child { box-shadow: inset 3px 0 0 var(--open); }
+  tbody tr.is-done td { color: #b4bacb; }
+  .id { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--muted); }
+  .chip {
+    display: inline-block; padding: 1px 8px; border-radius: 999px;
+    font-size: 12px; font-weight: 600; border: 1px solid currentColor;
+  }
+  .s-open { color: var(--open); }
+  .s-assigned, .s-submitted { color: var(--work); }
+  .s-disputed { color: var(--dispute); }
+  .s-accepted, .s-resolved, .s-refunded, .s-cancelled { color: var(--done); }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
+  .muted { color: var(--muted); }
+  .amt { font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .amt .zero { color: var(--muted); }
+  .cap { margin-top: 12px; font-size: 12px; color: var(--muted); }
+  .cap code { color: var(--text); }
+  footer { margin-top: 26px; font-size: 12px; color: var(--muted); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>SIC Task Board</h1>
+    <p>Read-only view of SIC tasks straight from Base mainnet. No wallet, no backend, no keys.</p>
+  </header>
+
+  <div class="meta">
+    <span>Contract <code id="contract">—</code></span>
+    <span>Version <b id="version">—</b></span>
+    <span>Network <b>Base mainnet</b></span>
+    <span>RPC <code id="rpc">—</code></span>
+  </div>
+
+  <div class="bar">
+    <label class="muted" for="filter">Filter</label>
+    <select id="filter">
+      <option value="all">All statuses</option>
+      <option value="open">Open only</option>
+      <option value="active">In progress (assigned / submitted)</option>
+      <option value="disputed">Disputed</option>
+      <option value="settled">Settled (accepted / resolved / refunded / cancelled)</option>
+    </select>
+    <div class="spacer"></div>
+    <button id="reload" type="button">Refresh</button>
+  </div>
+
+  <div class="status" id="status" role="status" aria-live="polite"></div>
+
+  <table>
+    <thead>
+      <tr>
+        <th>ID</th>
+        <th>Status</th>
+        <th>Amount (USDC)</th>
+        <th>Deadline</th>
+        <th>Poster</th>
+        <th>Worker</th>
+        <th>Spec hash</th>
+      </tr>
+    </thead>
+    <tbody id="rows">
+      <tr><td colspan="7" class="muted">Loading…</td></tr>
+    </tbody>
+  </table>
+
+  <p class="cap">
+    Amounts and statuses are the live <code>getTask</code> values. The escrow zeroes
+    <code>amount</code> when a task is closed, so settled tasks legitimately read
+    <code>0.00</code> — the paid amount lives in the <code>TaskAccepted</code> /
+    <code>TaskRefunded</code> / <code>TaskCancelled</code> event of the closing transaction.
+    Each task id links to BaseScan for that contract.
+  </p>
+
+  <footer>
+    Contract deployed on Base: <a id="basescan" href="#" rel="noopener">view on BaseScan</a>.
+    Static page, MIT licensed, no tracking, no third-party scripts.
+  </footer>
+</div>
+<script src="app.js"></script>
+</body>
+</html>
