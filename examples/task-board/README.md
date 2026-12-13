@@ -3,6 +3,13 @@
 A read-only board for the SIC escrow on Base mainnet. One static page, no build
 step, no wallet, no keys, no backend, no third-party scripts, no tracking.
 
+![The board reading four tasks from Base mainnet: ids 1-4, all Accepted, with
+the real posters, workers, deadlines and spec hashes](screenshot.png)
+
+*Not a fixture — the page above is `screenshot.png`, captured against Base
+mainnet through `mainnet.base.org`. Four settled tasks, decoded from real
+`getTask` bytes.*
+
 It reads exactly two view functions from
 [`SICEscrow`](https://basescan.org/address/0x6a156bb17046cb941b79ac7691b242163f98a472):
 
